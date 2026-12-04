@@ -30,6 +30,7 @@
 | `main.js` | Starts the server, opens the window, blocks the internet, injects styles and scripts |
 | `preload.js` | Small bridge between the page and the app (fullscreen, backups) |
 | `backups.js` | Backs up player data at every launch (last 10 kept), restore, export, import |
+| `replay-import-ipc.js` | Opens a local `.vrf` picker and runs the replay reader used by Studio import |
 | `theme-esports.css` | The esports look: colors, type, motion, glass |
 | `ui.css` | Compact pause and results menus |
 | `offline.css` | Hides sign-in, leaderboards and other online-only parts |
@@ -61,3 +62,5 @@ Backups go to `%APPDATA%\AimTrainer-Backups`.
 `scripts/build-scenarios.mjs` reads every file in `scenarios/` and writes
 `app/training-set.json`. `main.js` adds those entries to the game's training list and serves
 their scenes, so they play exactly like built-in scenarios, with results and history.
+
+Studio's replay importer runs the pinned vrfkit reader from `tools/replay-importer/`. It uses round starts, player body IDs and movement positions to create an editable drill. Its generated AI route option searches map floor and collision geometry for cover/peek routes, uses replay movement pace as a guide, and keeps aiming and shooting rank-driven. With route generation off, opponent paths replay exactly. Replays stay on the computer; team sides, weapons, original shots and abilities are not currently reconstructed.

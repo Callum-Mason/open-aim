@@ -1076,6 +1076,7 @@ require("./valorant-import-ipc").register(() => mainWindow, on => {
   shellSettings.vsync = on === true;
   fs.writeFileSync(SHELL_FILE, JSON.stringify(shellSettings, null, 2));
 });
+require("./replay-import-ipc").register(() => mainWindow);
 studio.register(ipcMain);
 ipcMain.handle("aim:workshop:login", async () => {
   const health = await workshopRequest("/v1/health");

@@ -46,6 +46,11 @@ contextBridge.exposeInMainWorld("__aimDesktop", {
     choose: () => ipcRenderer.invoke("aim:valorant:choose"),
     setVsync: on => ipcRenderer.invoke("aim:valorant:vsync", on),
   },
+  replay: {
+    choose: () => ipcRenderer.invoke("aim:replay:choose"),
+    inspect: (token) => ipcRenderer.invoke("aim:replay:inspect", token),
+    round: (token, ordinal) => ipcRenderer.invoke("aim:replay:round", token, ordinal),
+  },
   fullscreen: () => ipcRenderer.send("aim:fullscreen"),
   // exit-button-v1 (exit-button.js): close the app (main.js checks it comes from the trainer window).
   quit: () => ipcRenderer.send("aim:app:quit"),

@@ -439,6 +439,41 @@ function solidLevels(bucketed, x, z) {
 const navLevels = (floors, x, z) => surfacesAt(floors.nav, x, z).map((s) => s.y - NAV_LIFT);
 const AROUND = [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5], [1.1, 1.1], [-1.1, 1.1], [1.1, -1.1], [-1.1, -1.1]];
 
+function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+// Two-sided segment/triangle intersection for the map's player-solid collision mesh.
+function segmentHitsTriangle(from, to, tris, offset) {
+  const a = [tris[offset], tris[offset + 1], tris[offset + 2]];
+  const e1 = [tris[offset + 3] - a[0], tris[offset + 4] - a[1], tris[offset + 5] - a[2]];
+  const e2 = [tris[offset + 6] - a[0], tris[offset + 7] - a[1], tris[offset + 8] - a[2]];
+  const direction = [to.x - from.x, to.y - from.y, to.z - from.z];
+  const p = cross(direction, e2), det = dot(e1, p);
+  if (Math.abs(det) < 1e-8) return false;
+  const inv = 1 / det, origin = [from.x - a[0], from.y - a[1], from.z - a[2]];
+  const u = dot(origin, p) * inv;
+  if (u < -1e-6 || u > 1 + 1e-6) return false;
+  const q = cross(origin, e1), v = dot(direction, q) * inv;
+  if (v < -1e-6 || u + v > 1 + 1e-6) return false;
+  const t = dot(e2, q) * inv;
+  return t > 0.015 && t < 0.985;
+}
+
+function blocksSight(solid, from, to) {
+  const gx0 = Math.floor(Math.min(from.x, to.x) / CELL), gx1 = Math.floor(Math.max(from.x, to.x) / CELL);
+  const gz0 = Math.floor(Math.min(from.z, to.z) / CELL), gz1 = Math.floor(Math.max(from.z, to.z) / CELL);
+  const count = (gx1 - gx0 + 1) * (gz1 - gz0 + 1), seen = new Set();
+  if (count > 10000) return false;
+  for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
+    for (const t of solid.grid.get(gx * 100003 + gz) || []) {
+      if (seen.has(t)) continue;
+      seen.add(t);
+      if (segmentHitsTriangle(from, to, solid.tris, t * 9)) return true;
+    }
+  }
+  return false;
+}
+
 // Floor heights at (x, z) a player can stand on, lowest first: the walkable floor there,
 // plus tops of boxes and ledges standing on or right next to it.
 export function levelsAt(floors, x, z) {
@@ -501,6 +536,8 @@ export async function loadMap(id, load) {
     // with room for a body above. Unlike levelsAt there is no fallback to the floor beside it, so inside a wall it is
     // empty (the Studio's check of bot routes against walls, drill.js pathBlocked).
     standAt: (x, z) => merge([...(floors.nav ? navLevels(floors, x, z) : []), ...solidLevels(floors.solid, x, z)], 0.4),
+    // Whether map collision blocks a shot-height line. Used by Studio's generated cover routes.
+    blocksSight: (from, to) => blocksSight(floors.solid, from, to),
     // studio-placement: every height something can stand on at exactly (x, z), lowest first: the walkable
     // floor there plus every upward collision face (no headroom or height filter). The 3D view matches the
     // surface under the mouse against these.

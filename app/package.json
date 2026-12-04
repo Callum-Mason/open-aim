@@ -7,9 +7,9 @@
   "private": true,
   "license": "MIT",
   "scripts": {
-    "prestart": "node ../scripts/build-scenarios.mjs",
+    "prestart": "node ../scripts/build-scenarios.mjs && node ../tools/build-replay-importer.cjs",
     "start": "electron .",
-    "prebuild": "node ../scripts/build-scenarios.mjs",
+    "prebuild": "node ../scripts/build-scenarios.mjs && node ../tools/build-replay-importer.cjs",
     "build": "electron-builder --win portable nsis",
     "check": "node ../scripts/build-scenarios.mjs --check"
   },
@@ -45,6 +45,22 @@
       {
         "from": "../site_meta.json",
         "to": "site_meta.json"
+      },
+      {
+        "from": "../tools/replay-importer/target/release/openvaim-replay-importer.exe",
+        "to": "openvaim-replay-importer.exe"
+      },
+      {
+        "from": "../tools/replay-importer/LICENSE",
+        "to": "replay-importer-notices/LICENSE"
+      },
+      {
+        "from": "../tools/replay-importer/UPSTREAM-NOTICE.md",
+        "to": "replay-importer-notices/UPSTREAM-NOTICE.md"
+      },
+      {
+        "from": "../tools/replay-importer/NOTICE.md",
+        "to": "replay-importer-notices/NOTICE.md"
       },
       {
         "from": "site",
