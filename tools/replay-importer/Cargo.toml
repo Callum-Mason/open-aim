@@ -1,0 +1,15 @@
+[package]
+name = "openvaim-replay-importer"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+vrfkit = { git = "https://github.com/yakisoba0728/vrfkit.git", rev = "fb63d5442f94f45d2afaf7c6373153384ca82b8c", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

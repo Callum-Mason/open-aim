@@ -213,7 +213,11 @@ function rename(code, name) {
 function setRank(code, rank) {
   const file = fileOf(code), e = read(file);
   if (!e) return false;
-  for (const it of e.drill.items || []) if (it && it.kind === "bot") it.shoots = rank;
+  if (e.drill.replayAi !== false) {
+    for (const it of e.drill.items || []) {
+      if (it && it.kind === "bot" && it.replayRole !== "player") it.shoots = rank;
+    }
+  }
   fs.writeFileSync(file, JSON.stringify(e));
   return true;
 }

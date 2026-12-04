@@ -193,6 +193,13 @@ h1, h2, h3, .brand b, .tray h4, .group > label, .field > label, .btn, .place-til
 .group > label, .field > label { display: block; margin-bottom: 7px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #b9c2cb; }
 .field { margin-bottom: 12px; }
 .field:last-child { margin-bottom: 0; }
+.replay-import-field { display: grid; gap: 6px; margin: 10px 0; color: var(--muted); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+.replay-import-field select { width: 100%; min-height: 34px; padding: 0 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--raised); color: var(--text); font: inherit; text-transform: none; letter-spacing: normal; }
+.replay-ai-toggle { display: flex; align-items: flex-start; gap: 10px; margin: 16px 0; padding: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); cursor: pointer; }
+.replay-ai-toggle input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--red); }
+.replay-ai-toggle span { display: grid; gap: 4px; }
+.replay-ai-toggle b { color: var(--text); font-size: 13px; }
+.replay-ai-toggle small { color: var(--muted); font-size: 12px; line-height: 1.45; }
 .field .help { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
 .btn-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .seg { display: flex; flex-wrap: wrap; gap: 4px; }

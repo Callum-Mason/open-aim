@@ -73,6 +73,10 @@ repeat, and save bots to a library to reuse them. Drills can run up to 30 minute
 They can fire at the moments you fired or shoot as soon as they see you. Save recordings
 to your **Runs library** for other drills.
 
+Import a `.vrf` match round to build a drill from its player positions. Enable **Generate AI
+routes** to create fresh paths between map cover and peek spots; the replay also sets each
+bot's movement pace, and the drill's rank controls its aiming and shooting.
+
 <p align="center">
   <img src="docs/images/v1.3/studio-copycat.png" alt="Copycat bot with a recorded movement path, playback controls and options to save the run" width="100%">
 </p>
@@ -183,8 +187,8 @@ Read the full [1.4.0 changelog](CHANGELOG.md) for everything that's new.
 
 ## Run it from source
 
-You need [Node.js](https://nodejs.org) 20+ and the game files in `base/` and `app/site/`
-(see [docs/game-files.md](docs/game-files.md)).
+You need [Node.js](https://nodejs.org) 20+, the Rust toolchain (1.86 or newer) to build the replay reader, and the game files in `base/` and `app/site/`.
+See [docs/game-files.md](docs/game-files.md) for the game file layout.
 
 ```bash
 git clone https://github.com/unkwsr/open-aim.git

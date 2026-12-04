@@ -4,6 +4,9 @@ Every release ships two files: the installer (`AimTrainer-Setup.exe`) and the po
 (`AimTrainer.exe`). Releases are built on the maintainer's PC, because the build needs the
 game files in `base/` and `app/site/`.
 
+Install Node.js 20+ and Rust 1.86+ before building. The build compiles the pinned
+local replay reader and includes its license notices in the installer.
+
 ## Steps
 
 1. **Update the changelog.** In `CHANGELOG.md`, add a section at the top:

@@ -21,6 +21,7 @@ import { resizePiece, wallDepth, createPieceSnap, MIN_SIZE, MAX_SIZE } from './t
 const FREE = { hardMin: MIN_SIZE, hardMax: MAX_SIZE }; // studio-free-size: what the number boxes accept
 import { unpredictableOffset, botSpeed, speedScale, defaultSpeedScale, SPEED_SCALE } from './strafe.js';
 import { loadMap } from "./map-data.js";
+import { generatePlayerLikeRoute } from "./ai-route.js";
 import { createView3D } from "./view3d.js";
 
 const api = window.__aimDesktop && window.__aimDesktop.studio;
@@ -430,6 +431,7 @@ async function showLibrary({ fromEditor = false } = {}) {
       h("button", { class: "btn ghost", onclick: () => { try { sessionStorage.setItem("aim-from-studio", "1"); } catch {} location.assign("/aim"); }, title: "Back to the lobby" }, ic("back"), "Lobby"),
       h("div", { class: "brand" }, h("b", {}, "Studio"), h("span", {}, "Make your own drills")),
       h("div", { class: "grow" }),
+      h("button", { class: "btn", onclick: importReplayDialog }, "Import match replay"),
       h("button", { class: "btn primary", onclick: newDrillDialog }, ic("plus"), "New drill")),
     h("main", { class: "library" },
       h("div", { class: "steps" },
@@ -442,6 +444,7 @@ async function showLibrary({ fromEditor = false } = {}) {
         runs.length ? null : h("p", { class: "empty-note" }, "No saved runs yet. Record a Copycat bot's run, then press Save to library to reuse it on other copycats."),
       ] : [
         h("div", { class: "cards" },
+          h("button", { class: "card new-card", onclick: importReplayDialog }, h("span", {}, "Import match replay")),
           h("button", { class: "card new-card", onclick: newDrillDialog }, h("span", {}, ic("plus"), "New drill")),
           S.drills.map(drillCard)),
         S.drills.length ? null : h("p", { class: "empty-note" }, "No drills yet. Your drills also show up first in VALORANT Training in the lobby."),
@@ -630,6 +633,149 @@ function newDrillDialog() {
       h("div", { class: "foot" }, h("button", { class: "btn", onclick: close }, "Cancel"), h("button", { class: "btn primary", onclick: create }, "Create"))));
   render();
   document.body.append(scrim);
+}
+
+// Import a replay into an editable map drill. vrfkit provides sampled player
+// transforms; the selected POV supplies the player spawn and every other
+// identified player's recorded route becomes a copycat bot.
+function importReplayDialog() {
+  let selection = null, match = null, busy = false;
+  const close = () => scrim.remove();
+  const status = h("p", { class: "sub", role: "status", "aria-live": "polite" }, "Choose a .vrf match replay. It is read locally and never uploaded.");
+  const body = h("div", {});
+  const render = () => {
+    body.replaceChildren();
+    if (!match) return;
+    if (!match.rounds.length) {
+      body.append(h("p", {}, "No played rounds were found in this replay."));
+      return;
+    }
+    const round = h("select", { class: "field" }, ...match.rounds.map(r => h("option", { value: r.ordinal }, `Round ${r.round_number} · ${((r.end_ms-r.start_ms)/1000).toFixed(0)} s`)));
+    const pov = h("select", { class: "field" }, ...match.players.map((p, i) => h("option", { value: p.id }, `Player ${i + 1}${p.subject ? ` · ${p.subject.slice(-6)}` : ""}`)));
+    const guessed = guessReplayMap(match.map_source);
+    const map = h("select", { class: "field" },
+      h("option", { value: "", selected: !guessed, disabled: !guessed }, guessed ? "Choose a map…" : "Map not detected — choose one"),
+      ...MAPS.map(([id, label]) => h("option", { value: id, selected: id === guessed }, label)));
+    const ai = h("input", { type: "checkbox", checked: true });
+    const start = h("button", { class: "btn primary", onclick: () => importSelectedRound({ round, pov, map, ai }) }, "Create drill from round");
+    body.append(
+      h("p", {}, match.name || selection.name),
+      h("label", { class: "replay-import-field" }, "Round", round),
+      h("label", { class: "replay-import-field" }, "Your player", pov),
+      h("label", { class: "replay-import-field" }, "Map", map),
+      h("label", { class: "replay-ai-toggle" }, ai, h("span", {}, h("b", {}, "Generate AI routes, cover, aim and shooting"), h("small", {}, "Creates new routes between real map cover and peek positions. Replay movement sets the bots' pace; rank sets reaction time and aim. Routes are generated before play and can be edited. Turn this off to replay exact routes without shooting."))),
+      match.block_verdict !== "Passed" || match.stream_failure_count || match.decode_error_count
+        ? h("p", { class: "muted" }, `Replay quality: ${match.block_verdict}; ${match.stream_failure_count} stream warnings and ${match.decode_error_count} decode warnings. Some movement may be missing.`) : null,
+      h("p", { class: "muted" }, "The chosen player's route appears as a non-shooting ghost. Other players' positions and movement pace seed new routes; if the map has no safe generated route, that bot keeps its recorded path. Team labels, weapons, abilities and original shots aren't reconstructed yet. Check positions on the map before saving."),
+      h("div", { class: "foot" }, start));
+  };
+  async function chooseReplay() {
+    if (busy) return;
+    busy = true;
+    try {
+      status.textContent = "Choose a replay…";
+      selection = await window.__aimDesktop.replay.choose();
+      if (!selection) { status.textContent = "Choose a .vrf match replay. It is read locally and never uploaded."; return; }
+      status.textContent = `Reading ${selection.name}…`;
+      match = await window.__aimDesktop.replay.inspect(selection.token);
+      status.textContent = `${match.rounds.length} rounds · ${match.players.length} players detected`;
+      render();
+    } catch (error) {
+      match = null; body.replaceChildren(); status.textContent = error.message || "Could not read the replay.";
+    } finally { busy = false; }
+  }
+  async function importSelectedRound({ round, pov, map, ai }) {
+    if (busy || !selection || !match) return;
+    busy = true;
+    const button = body.querySelector("button.primary");
+    if (button) button.disabled = true;
+    try {
+      status.textContent = "Extracting player movement…";
+      if (!map.value) throw new Error("Choose the map this replay was played on.");
+      const data = await window.__aimDesktop.replay.round(selection.token, Number(round.value));
+      const chosen = data.tracks[pov.value] || [];
+      if (chosen.length < 2) throw new Error("The selected player has no usable movement for this round. Choose another player or round.");
+      if (ai.checked) status.textContent = "Finding map cover and generating new routes…";
+      const d = newDrill(map.value);
+      const povStart = chosen[0];
+      d.name = `${(match.name || "Match replay").slice(0, 32)} · R${data.round.round_number}`.slice(0, 60);
+      d.note = `Imported from ${selection.name}, round ${data.round.round_number}. ${ai.checked ? "Generated cover routes with rank-driven AI" : "Recorded player movement without AI shooting"}.`;
+      d.replayAi = ai.checked;
+      d.start = { x: povStart.x, y: povStart.y, z: povStart.z, facing: povStart.yaw };
+      d.round = { ...d.round, goal: "score", time: Math.max(10, Math.min(1800, Math.ceil((data.round.end_ms - data.round.start_ms) / 1000))), move: true, die: false, ammo: false, order: "together", atOnce: 10 };
+      const mapGeometry = ai.checked ? await loadMap(map.value, (url) => fetch(url).then((r) => r.json())) : null;
+      let number = 0, generated = 0;
+      for (const player of data.players) {
+        const samples = data.tracks[player.id] || [];
+        const track = replayCopycatTrack(samples, d.start, data.round.start_ms);
+        if (!track) continue;
+        const first = samples[0];
+        const isPov = player.id === pov.value;
+        const movement = ai.checked && !isPov
+          ? generatePlayerLikeRoute(d, mapGeometry, { x: first.x, y: first.y, z: first.z }, samples)
+          : null;
+        const bot = Object.assign(newBot(movement ? "patrol" : "copycat", { x: first.x, y: first.y, z: first.z }), movement || {}, {
+          look: "bot", track: movement ? null : track, shoots: isPov || !ai.checked ? "off" : "silver", fireWhen: isPov || !ai.checked ? "mine" : "sees", back: false,
+          replayRole: isPov ? "player" : "opponent",
+        });
+        bot.delay = Math.max(0, (first.time_ms - data.round.start_ms) / 1000);
+        d.items.push(bot);
+        if (!isPov) { number++; if (movement) generated++; }
+      }
+      if (!number) throw new Error("No other players had enough movement in that round to create bots.");
+      if (ai.checked) d.note = `Imported from ${selection.name}, round ${data.round.round_number}. Generated ${generated} new cover route${generated === 1 ? "" : "s"}; rank-driven AI shooting. ${number - generated} bot${number - generated === 1 ? "" : "s"} kept recorded movement where route generation found no safe path.`;
+      close();
+      openDrill(d, true);
+    } catch (error) {
+      status.textContent = error.message || "Could not import that round.";
+      if (button) button.disabled = false;
+    } finally { busy = false; }
+  }
+  const scrim = h("div", { class: "scrim", onclick: e => e.target === scrim && close() },
+    h("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-label": "Import match replay" },
+      h("h2", {}, "Import match replay"), status, body,
+      h("div", { class: "foot" }, h("button", { class: "btn", onclick: close }, "Cancel"), h("button", { class: "btn primary", onclick: chooseReplay }, "Choose .vrf file…"))));
+  document.body.append(scrim);
+}
+
+function guessReplayMap(levelNames) {
+  const text = (levelNames || []).join(" ").toLowerCase();
+  const aliases = [
+    ["ascent", ["ascent"]], ["bonsai", ["bonsai", "split"]], ["triad", ["triad", "haven"]],
+    ["plummet", ["plummet", "summit"]], ["jam", ["jam", "lotus"]], ["infinity", ["infinity", "abyss"]],
+    ["rook", ["rook", "corrode"]], ["duality", ["duality", "bind"]], ["juliett", ["juliett", "sunset"]],
+    ["pitt", ["pitt", "pearl"]], ["port", ["port", "icebox"]],
+  ];
+  return aliases.find(([, names]) => names.some(name => text.includes(name)))?.[0] || "";
+}
+
+function replayCopycatTrack(samples, povStart, roundStartMs) {
+  if (!Array.isArray(samples) || samples.length < 2) return null;
+  const points = samples.filter(p => [p.time_ms, p.x, p.y, p.z].every(Number.isFinite)).sort((a, b) => a.time_ms - b.time_ms);
+  if (points.length < 2) return null;
+  const first = points[0], last = points[points.length - 1];
+  const hz = 30, duration = Math.min(180, (last.time_ms - first.time_ms) / 1000);
+  const count = Math.floor(duration * hz) + 1;
+  if (count < 2) return null;
+  const dx = povStart.x - first.x, dz = povStart.z - first.z, len = Math.hypot(dx, dz) || 1;
+  const toward = { x: dx / len, z: dz / len }, side = { x: -toward.z, z: toward.x };
+  const p = [];
+  let index = 0;
+  for (let i = 0; i < count; i++) {
+    const time = first.time_ms + i * 1000 / hz;
+    while (index + 1 < points.length - 1 && points[index + 1].time_ms < time) index++;
+    const a = points[index], b = points[Math.min(index + 1, points.length - 1)];
+    const span = b.time_ms - a.time_ms, f = span > 0 ? Math.max(0, Math.min(1, (time - a.time_ms) / span)) : 0;
+    const x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f, z = a.z + (b.z - a.z) * f;
+    const relX = x - first.x, relZ = z - first.z;
+    p.push(
+      Math.round((relX * side.x + relZ * side.z) * 100) / 100,
+      Math.round((y - first.y) * 100) / 100,
+      Math.round((relX * toward.x + relZ * toward.z) * 100) / 100,
+      0, 0, 0,
+    );
+  }
+  return { hz, secs: Math.round((count - 1) / hz * 100) / 100, p, cut: [0, Math.round((count - 1) / hz * 100) / 100] };
 }
 
 // ---------- editor ----------
