@@ -50,6 +50,7 @@ contextBridge.exposeInMainWorld("__aimDesktop", {
     choose: () => ipcRenderer.invoke("aim:replay:choose"),
     inspect: (token) => ipcRenderer.invoke("aim:replay:inspect", token),
     round: (token, ordinal) => ipcRenderer.invoke("aim:replay:round", token, ordinal),
+    cancel: (token) => ipcRenderer.invoke("aim:replay:cancel", token),
   },
   fullscreen: () => ipcRenderer.send("aim:fullscreen"),
   // exit-button-v1 (exit-button.js): close the app (main.js checks it comes from the trainer window).

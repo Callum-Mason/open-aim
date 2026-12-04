@@ -21,7 +21,6 @@ import { resizePiece, wallDepth, createPieceSnap, MIN_SIZE, MAX_SIZE } from './t
 const FREE = { hardMin: MIN_SIZE, hardMax: MAX_SIZE }; // studio-free-size: what the number boxes accept
 import { unpredictableOffset, botSpeed, speedScale, defaultSpeedScale, SPEED_SCALE } from './strafe.js';
 import { loadMap } from "./map-data.js";
-import { generatePlayerLikeRoute } from "./ai-route.js";
 import { createView3D } from "./view3d.js";
 
 const api = window.__aimDesktop && window.__aimDesktop.studio;
@@ -639,8 +638,13 @@ function newDrillDialog() {
 // transforms; the selected POV supplies the player spawn and every other
 // identified player's recorded route becomes a copycat bot.
 function importReplayDialog() {
-  let selection = null, match = null, busy = false;
-  const close = () => scrim.remove();
+  let selection = null, match = null, busy = false, closed = false, routeWorker = null, rejectRoutes = null;
+  const close = () => {
+    closed = true;
+    if (routeWorker) { routeWorker.terminate(); routeWorker = null; rejectRoutes?.(new Error("Import cancelled.")); }
+    if (selection && busy) window.__aimDesktop.replay.cancel(selection.token).catch(() => {});
+    scrim.remove();
+  };
   const status = h("p", { class: "sub", role: "status", "aria-live": "polite" }, "Choose a .vrf match replay. It is read locally and never uploaded.");
   const body = h("div", {});
   const render = () => {
@@ -675,9 +679,11 @@ function importReplayDialog() {
     try {
       status.textContent = "Choose a replay…";
       selection = await window.__aimDesktop.replay.choose();
+      if (closed) return;
       if (!selection) { status.textContent = "Choose a .vrf match replay. It is read locally and never uploaded."; return; }
       status.textContent = `Reading ${selection.name}…`;
       match = await window.__aimDesktop.replay.inspect(selection.token);
+      if (closed) return;
       status.textContent = `${match.rounds.length} rounds · ${match.players.length} players detected`;
       render();
     } catch (error) {
@@ -693,6 +699,7 @@ function importReplayDialog() {
       status.textContent = "Extracting player movement…";
       if (!map.value) throw new Error("Choose the map this replay was played on.");
       const data = await window.__aimDesktop.replay.round(selection.token, Number(round.value));
+      if (closed) return;
       const chosen = data.tracks[pov.value] || [];
       if (chosen.length < 2) throw new Error("The selected player has no usable movement for this round. Choose another player or round.");
       if (ai.checked) status.textContent = "Finding map cover and generating new routes…";
@@ -703,7 +710,23 @@ function importReplayDialog() {
       d.replayAi = ai.checked;
       d.start = { x: povStart.x, y: povStart.y, z: povStart.z, facing: povStart.yaw };
       d.round = { ...d.round, goal: "score", time: Math.max(10, Math.min(1800, Math.ceil((data.round.end_ms - data.round.start_ms) / 1000))), move: true, die: false, ammo: false, order: "together", atOnce: 10 };
-      const mapGeometry = ai.checked ? await loadMap(map.value, (url) => fetch(url).then((r) => r.json())) : null;
+      const eligible = data.players.filter(player => player.id !== pov.value && replayCopycatTrack(data.tracks[player.id] || [], d.start, data.round.start_ms));
+      let routes = [];
+      if (ai.checked && eligible.length) {
+        routes = await new Promise((resolve, reject) => {
+          const worker = new Worker(new URL("./ai-route-worker.js", import.meta.url), { type: "module" });
+          routeWorker = worker; rejectRoutes = reject;
+          worker.onmessage = ({ data: message }) => {
+            if (message.type === "progress") status.textContent = `Generating routes: ${message.completed} / ${message.total} players…`;
+            if (message.type === "result") { worker.terminate(); routeWorker = null; rejectRoutes = null; resolve(message.routes); }
+            if (message.type === "error") { worker.terminate(); routeWorker = null; rejectRoutes = null; reject(new Error(message.message)); }
+          };
+          worker.onerror = (error) => { worker.terminate(); routeWorker = null; rejectRoutes = null; reject(new Error(error.message || "Route generation failed.")); };
+          worker.postMessage({ place: map.value, drill: d, players: eligible.map(player => ({ start: data.tracks[player.id][0], samples: data.tracks[player.id] })) });
+        });
+      }
+      if (closed) return;
+      const routeByPlayer = new Map(eligible.map((player, index) => [player.id, routes[index]]));
       let number = 0, generated = 0;
       for (const player of data.players) {
         const samples = data.tracks[player.id] || [];
@@ -711,9 +734,7 @@ function importReplayDialog() {
         if (!track) continue;
         const first = samples[0];
         const isPov = player.id === pov.value;
-        const movement = ai.checked && !isPov
-          ? generatePlayerLikeRoute(d, mapGeometry, { x: first.x, y: first.y, z: first.z }, samples)
-          : null;
+        const movement = ai.checked && !isPov ? routeByPlayer.get(player.id) : null;
         const bot = Object.assign(newBot(movement ? "patrol" : "copycat", { x: first.x, y: first.y, z: first.z }), movement || {}, {
           look: "bot", track: movement ? null : track, shoots: isPov || !ai.checked ? "off" : "silver", fireWhen: isPov || !ai.checked ? "mine" : "sees", back: false,
           replayRole: isPov ? "player" : "opponent",

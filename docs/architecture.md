@@ -64,3 +64,5 @@ Backups go to `%APPDATA%\AimTrainer-Backups`.
 their scenes, so they play exactly like built-in scenarios, with results and history.
 
 Studio's replay importer runs the pinned vrfkit reader from `tools/replay-importer/`. It uses round starts, player body IDs and movement positions to create an editable drill. Its generated AI route option searches map floor and collision geometry for cover/peek routes, uses replay movement pace as a guide, and keeps aiming and shooting rank-driven. With route generation off, opponent paths replay exactly. Replays stay on the computer; team sides, weapons, original shots and abilities are not currently reconstructed.
+
+Replay inspection does not retain movement samples; round extraction keeps only samples in the selected round. Route generation loads map data in a dedicated worker so it does not block the Studio interface. Closing the import dialog cancels the active reader or route worker.

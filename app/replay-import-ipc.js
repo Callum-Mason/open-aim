@@ -5,6 +5,7 @@ const path = require("path");
 const crypto = require("crypto");
 
 const selections = new Map();
+const running = new Map();
 const MAX_REPLAY_BYTES = 1024 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 256 * 1024 * 1024;
 
@@ -22,18 +23,23 @@ function register(getWindow) {
       : path.join(__dirname, "..", "tools", "replay-importer", "target", "release", "openvaim-replay-importer.exe");
   }
 
-  function run(args) {
-    return new Promise((resolve, reject) => execFile(helperPath(), args, {
-      windowsHide: true, timeout: 10 * 60 * 1000, maxBuffer: MAX_OUTPUT_BYTES,
-    }, (error, stdout, stderr) => {
-      if (error) {
-        const message = String(stderr || "").trim().split(/\r?\n/).pop();
-        reject(new Error(message || (error.killed ? "Replay import took too long." : "Could not read this VALORANT replay.")));
-      } else {
-        try { resolve(JSON.parse(stdout)); }
-        catch { reject(new Error("The replay reader returned an invalid result.")); }
-      }
-    }));
+  function run(token, args) {
+    if (running.has(token)) throw new Error("A replay operation is already running.");
+    return new Promise((resolve, reject) => {
+      const child = execFile(helperPath(), args, {
+        windowsHide: true, timeout: 10 * 60 * 1000, maxBuffer: MAX_OUTPUT_BYTES,
+      }, (error, stdout, stderr) => {
+        running.delete(token);
+        if (error) {
+          const message = String(stderr || "").trim().split(/\r?\n/).pop();
+          reject(new Error(message || (error.killed ? "Replay import was cancelled or took too long." : "Could not read this VALORANT replay.")));
+        } else {
+          try { resolve(JSON.parse(stdout)); }
+          catch { reject(new Error("The replay reader returned an invalid result.")); }
+        }
+      });
+      running.set(token, child);
+    });
   }
 
   ipcMain.handle("aim:replay:choose", async event => {
@@ -59,7 +65,7 @@ function register(getWindow) {
     check(event);
     const replayPath = selections.get(String(token));
     if (!replayPath) throw new Error("Choose the replay file again.");
-    return run(["inspect", replayPath]);
+    return run(String(token), ["inspect", replayPath]);
   });
 
   ipcMain.handle("aim:replay:round", async (event, token, roundOrdinal) => {
@@ -68,7 +74,13 @@ function register(getWindow) {
     const ordinal = Number(roundOrdinal);
     if (!replayPath) throw new Error("Choose the replay file again.");
     if (!Number.isInteger(ordinal) || ordinal < 0 || ordinal > 99) throw new Error("Invalid round selection.");
-    return run(["round", replayPath, String(ordinal)]);
+    return run(String(token), ["round", replayPath, String(ordinal)]);
+  });
+  ipcMain.handle("aim:replay:cancel", (event, token) => {
+    check(event);
+    const child = running.get(String(token));
+    if (child) child.kill();
+    return !!child;
   });
 }
 

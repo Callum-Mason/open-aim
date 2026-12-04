@@ -62,7 +62,7 @@ fn is_player_state(group: &str) -> bool {
         || group == "/Game/GameModes/_Development/Swiftplay_EndOfRoundCredits/Swiftplay_EoRCredits_PlayerState.Swiftplay_EoRCredits_PlayerState_C"
 }
 
-fn capture(path: &PathBuf) -> Result<(MatchInfo, Capture), Box<dyn Error>> {
+fn capture(path: &PathBuf, window: Option<(u32, u32)>) -> Result<(MatchInfo, Capture), Box<dyn Error>> {
     let mut capture = Capture::default();
     let summary = ReplayReader::new().read_path(path, |event| {
         match event {
@@ -85,7 +85,9 @@ fn capture(path: &PathBuf) -> Result<(MatchInfo, Capture), Box<dyn Error>> {
                         _ => {}
                     }
                 }
-                for (movement, provenance) in batch.movement.iter().zip(batch.movement_provenance) {
+                for movement in &batch.movement {
+                    let Some((start, end)) = window else { continue };
+                    if movement.time_ms < start || movement.time_ms >= end { continue; }
                     let [x, y, z, yaw] = [movement.pos_x, movement.pos_y, movement.pos_z, movement.yaw];
                     if [x, y, z, yaw].iter().all(|v| v.is_finite()) {
                         capture.moves.push((movement.character_net_guid, Sample {
@@ -96,7 +98,6 @@ fn capture(path: &PathBuf) -> Result<(MatchInfo, Capture), Box<dyn Error>> {
                             yaw: (-yaw.to_radians().cos()).atan2(-yaw.to_radians().sin()).to_degrees(),
                         }));
                     }
-                    let _ = provenance;
                 }
             }
             ReplayEvent::ContainerEvent(raw) => {
@@ -160,15 +161,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
     let action = args.next().ok_or("usage: openvaim-replay-importer inspect <file.vrf> | round <file.vrf> <round-index>")?;
     let path = PathBuf::from(args.next().ok_or("missing replay path")?);
-    let (info, capture) = capture(&path)?;
+    let (info, metadata) = capture(&path, None)?;
     match action.to_string_lossy().as_ref() {
         "inspect" if args.next().is_none() => println!("{}", serde_json::to_string(&info)?),
         "round" => {
             let ordinal: usize = args.next().ok_or("missing round index")?.to_string_lossy().parse()?;
             if args.next().is_some() { return Err("unexpected argument".into()); }
             let round = info.rounds.get(ordinal).ok_or("round not found")?.clone();
+            let (_, capture) = capture(&path, Some((round.start_ms, round.end_ms)))?;
             let mut body_owner = BTreeMap::<u32, Option<u32>>::new();
-            for (&state, bodies) in &capture.bodies {
+            for (&state, bodies) in &metadata.bodies {
                 for &body in bodies {
                     body_owner.entry(body).and_modify(|owner| *owner = None).or_insert(Some(state));
                 }
